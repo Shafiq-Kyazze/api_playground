@@ -1,0 +1,59 @@
+x-app-common: &app-common
+  build:
+    context: ..
+    dockerfile: ./docker/Dockerfile
+  working_dir: /app
+  environment:
+    PYTHONPATH: /app
+    DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/simple_db
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: postgres_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: simple_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d simple_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    <<: *app-common
+    container_name: simple_migrate
+    command: alembic upgrade head
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *app-common
+    container_name: simple_app
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  adminer:
+    image: adminer
+    ports:
+      - "8080:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
